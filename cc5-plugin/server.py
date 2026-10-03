@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 import cc5_api
 
 RELOAD_SECRET = os.environ.get("CC5_RELOAD_SECRET", "")
-DEV_MODE = os.environ.get("CC5_DEV_MODE", "1") == "1"  # Default: dev mode on
+DEV_MODE = os.environ.get("CC5_DEV_MODE", "0") == "1"  # Default: dev mode off
 API_VERSION = "1.1.0"
 
 # Thread-safe command queue: HTTP thread -> main thread
