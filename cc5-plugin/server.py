@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 import cc5_api
 
 RELOAD_SECRET = os.environ.get("CC5_RELOAD_SECRET", "")
-DEV_MODE = os.environ.get("CC5_DEV_MODE", "1") == "1"  # Default: dev mode on
+DEV_MODE = os.environ.get("CC5_DEV_MODE", "0") == "1"  # Default: dev mode off
 API_VERSION = "1.1.0"
 
 # Thread-safe command queue: HTTP thread -> main thread
@@ -408,7 +408,35 @@ class BridgeHandler(BaseHTTPRequestHandler):
             raise ValueError("Request body must be a JSON object")
         return parsed
 
+    _LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
+
+    def _guard(self) -> bool:
+        """Refuse browser-driven and DNS-rebinding requests.
+
+        - Any Origin header means a browser sent it: reject.
+        - Host must be loopback (port ignored, so a shifted port still works).
+        - A POST that carries a body must declare application/json.
+        """
+        reason = None
+        if self.headers.get("Origin") is not None:
+            reason = "Browser-origin requests are not allowed"
+        elif self.headers.get("Host", "").split(":")[0].strip().lower() not in self._LOOPBACK_HOSTS:
+            reason = "Host not allowed"
+        elif self.command == "POST":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            if length > 0 and ctype != "application/json":
+                reason = "Content-Type must be application/json"
+        if reason:
+            self._send_json(403, {"error": reason})
+            return False
+        return True
     def do_GET(self) -> None:
+        if not self._guard():
+            return
         path = urlparse(self.path).path
 
         if path == "/health":
@@ -444,6 +472,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": f"Not found: {path}"})
 
     def do_POST(self) -> None:
+        if not self._guard():
+            return
         path = urlparse(self.path).path
 
         try:
